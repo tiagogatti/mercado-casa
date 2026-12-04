@@ -1,7 +1,7 @@
 {
-  "name": "Mercado Casa",
+  "name": "Mercado Casa v2",
   "short_name": "Mercado Casa",
-  "start_url": "/mercado-casa/",
+  "start_url": "/mercado-casa/?v=2",
   "scope": "/mercado-casa/",
   "display": "standalone",
   "background_color": "#f1f5f9",
