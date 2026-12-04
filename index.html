@@ -19,8 +19,8 @@
       <p class="text-xs text-emerald-100" id="status-db">Conectando à nuvem...</p>
     </div>
     <select id="usuario-atual" class="bg-emerald-700 text-white text-xs rounded-lg px-2 py-1.5 border border-emerald-500">
-      <option value="Marido">👤 Tiago</option>
-      <option value="Esposa">👩 Mariana</option>
+      <option value="Tiago">👤 Tiago</option>
+      <option value="Mariana">👩 Mariana</option>
     </select>
   </header>
 
@@ -466,7 +466,6 @@
       }
     }
 
-    // Junta apenas itens por UNIDADE; itens por PESO (KG) ficam separados cada um com o valor pago
     function organizarItensExibicao(lista) {
       const resultado = [];
       const mapaUnidades = new Map();
@@ -630,9 +629,6 @@
           const un = item.unidade;
           const qtdFmt = formatarQtd(item.quantidade, item.por_peso);
 
-          // Preço principal e subtexto:
-          // - Peso: destaque no valor pago naquela embalagem; discreto o R$/kg
-          // - Unidade: destaque no valor unitário; discreto o total se qtd > 1
           const precoDestaque = item.por_peso
             ? formatarMoeda(item.valor_total)
             : formatarMoeda(item.valor_unitario);
