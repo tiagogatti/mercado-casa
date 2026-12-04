@@ -267,16 +267,17 @@
         document.getElementById('nota-data').value = `${matchData[3]}-${matchData[2]}-${matchData[1]}`;
       }
 
-      const regexItem = /([^\n\r]+?)\s*\(Código:\s*\d+\s*\)[\s\S]*?Qtde\.:\s*([\d.,]+)[\s\S]*?Vl\.\s*Unit\.:\s*([\d.,]+)/gi;
+      const regexItem = /([^\n\r]+?)\s*\(Código:\s*\d+\s*\)[\s\S]*?Qtde\.:\s*([\d.,]+)[\s\S]*?UN:\s*([A-Z0-9]+)[\s\S]*?Vl\.\s*Unit\.:\s*([\d.,]+)/gi;
       const itensExtraidos = [];
       let match;
 
       while ((match = regexItem.exec(texto)) !== null) {
         const nome = match[1].trim();
         const qtd = parseFloat(match[2].replace(/\./g, '').replace(',', '.')) || 1;
-        const unit = parseFloat(match[3].replace(/\./g, '').replace(',', '.')) || 0;
+        const unidade = (match[3] || 'UN').trim().toUpperCase();
+        const unit = parseFloat(match[4].replace(/\./g, '').replace(',', '.')) || 0;
         if (nome && unit > 0) {
-          itensExtraidos.push({ nome, qtd, unit });
+          itensExtraidos.push({ nome, qtd, unidade, unit });
         }
       }
 
@@ -289,13 +290,13 @@
 
       const container = document.getElementById('lista-itens-form');
       container.innerHTML = '';
-      itensExtraidos.forEach(item => adicionarLinhaItem(item.nome, item.qtd, item.unit));
+      itensExtraidos.forEach(item => adicionarLinhaItem(item.nome, item.qtd, item.unit, item.unidade));
 
       statusEl.className = "text-xs text-emerald-600 font-semibold mt-1.5";
       statusEl.textContent = `✅ ${itensExtraidos.length} itens importados com sucesso! Confira e salve abaixo.`;
     }
 
-    function adicionarLinhaItem(nome = '', qtd = 1, preco = '') {
+    function adicionarLinhaItem(nome = '', qtd = 1, preco = '', unidade = 'UN') {
       const container = document.getElementById('lista-itens-form');
       const div = document.createElement('div');
       div.className = "grid grid-cols-12 gap-1.5 items-center bg-slate-50 p-2 rounded-xl border border-slate-200";
@@ -303,6 +304,7 @@
         <input type="text" placeholder="Produto" value="${nome}" class="col-span-6 border border-slate-300 rounded-lg px-2 py-1.5 text-xs item-nome" />
         <input type="number" step="0.001" value="${qtd}" placeholder="Qtd" class="col-span-2 border border-slate-300 rounded-lg px-1.5 py-1.5 text-xs text-center item-qtd" />
         <input type="number" step="0.01" value="${preco}" placeholder="R$ Un." class="col-span-3 border border-slate-300 rounded-lg px-1.5 py-1.5 text-xs item-preco" />
+        <input type="hidden" value="${unidade}" class="item-unidade" />
         <button onclick="this.parentElement.remove(); atualizarContador();" class="col-span-1 text-red-400 font-bold text-sm">✕</button>
       `;
       container.appendChild(div);
@@ -332,8 +334,9 @@
         const nome = linha.querySelector('.item-nome').value.trim();
         const qtd = parseFloat(linha.querySelector('.item-qtd').value) || 1;
         const preco = parseFloat(linha.querySelector('.item-preco').value) || 0;
+        const unidade = (linha.querySelector('.item-unidade')?.value || 'UN').trim() || 'UN';
         if (nome && preco > 0) {
-          itens.push({ nome, qtd, preco, total: qtd * preco });
+          itens.push({ nome, qtd, unidade, preco, total: qtd * preco });
           totalNota += qtd * preco;
         }
       });
@@ -371,7 +374,7 @@
           .select('id').single();
         if (errN) throw errN;
 
-        // 3. Produtos Padrão em Lote (1 consulta + 1 insert em vez de 77)
+        // 3. Produtos Padrão em Lote
         const nomesUnicos = [...new Set(itens.map(i => i.nome))];
         const { data: prodsExistentes } = await db.from('produtos_padrao').select('id, nome_padrao').in('nome_padrao', nomesUnicos);
 
@@ -388,13 +391,14 @@
           (prodsCriados || []).forEach(p => mapaProdutos.set(p.nome_padrao.toLowerCase(), p.id));
         }
 
-        // 4. Itens da Nota em Lote (sem coluna mercado_id inexistente)
+        // 4. Itens da Nota em Lote (com coluna unidade preenchida)
         const dataIso = new Date(dataCompra + 'T12:00:00').toISOString();
         const registrosItens = itens.map(item => ({
           nota_id: nota.id,
           produto_padrao_id: mapaProdutos.get(item.nome.toLowerCase()) || null,
           descricao_original: item.nome,
           quantidade: item.qtd,
+          unidade: item.unidade,
           valor_unitario: item.preco,
           valor_total: item.total,
           data_compra: dataIso
@@ -516,7 +520,7 @@
 
       const { data: itens, error } = await db
         .from('itens_nota')
-        .select('descricao_original, quantidade, valor_unitario, valor_total')
+        .select('descricao_original, quantidade, unidade, valor_unitario, valor_total')
         .eq('nota_id', notaId)
         .order('descricao_original', { ascending: true });
 
@@ -540,7 +544,7 @@
             <div class="py-1.5 flex justify-between items-center text-xs">
               <div class="pr-2">
                 <p class="font-medium text-slate-700">${it.descricao_original}</p>
-                <p class="text-[11px] text-slate-400">${Number(it.quantidade)} x R$ ${Number(it.valor_unitario).toFixed(2)}</p>
+                <p class="text-[11px] text-slate-400">${Number(it.quantidade)} ${it.unidade || 'UN'} x R$ ${Number(it.valor_unitario).toFixed(2)}</p>
               </div>
               <span class="font-bold text-slate-700 whitespace-nowrap">R$ ${Number(it.valor_total).toFixed(2)}</span>
             </div>
