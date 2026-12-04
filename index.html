@@ -18,7 +18,7 @@
       <h1 class="text-lg font-bold tracking-tight">🛒 Mercado Casa</h1>
       <p class="text-xs text-emerald-100" id="status-db">Conectando à nuvem...</p>
     </div>
-    <select id="usuario-atual" class="bg-emerald-700 text-white text-xs rounded-lg px-2 py-1.5 border border-emerald-500">
+    <select id="usuario-atual" onchange="salvarUsuarioPreferido(this.value)" class="bg-emerald-700 text-white text-xs rounded-lg px-2 py-1.5 border border-emerald-500">
       <option value="Tiago">👤 Tiago</option>
       <option value="Mariana">👩 Mariana</option>
     </select>
@@ -171,7 +171,29 @@
     let fimDoFeed = false;
     let modoBuscaAtivo = false;
 
+    function inicializarUsuario() {
+      const seletor = document.getElementById('usuario-atual');
+      const params = new URLSearchParams(window.location.search);
+      const usuarioUrl = params.get('u') || params.get('usuario');
+
+      if (usuarioUrl && (usuarioUrl === 'Tiago' || usuarioUrl === 'Mariana')) {
+        seletor.value = usuarioUrl;
+        localStorage.setItem('mercado_casa_usuario', usuarioUrl);
+        return;
+      }
+
+      const salvo = localStorage.getItem('mercado_casa_usuario');
+      if (salvo && (salvo === 'Tiago' || salvo === 'Mariana')) {
+        seletor.value = salvo;
+      }
+    }
+
+    function salvarUsuarioPreferido(valor) {
+      localStorage.setItem('mercado_casa_usuario', valor);
+    }
+
     window.addEventListener('DOMContentLoaded', async () => {
+      inicializarUsuario();
       const { error } = await db.from('mercados').select('id').limit(1);
       const statusEl = document.getElementById('status-db');
       if (error) {
@@ -473,7 +495,6 @@
       }
     }
 
-    // Junta apenas itens por UNIDADE; itens por PESO (KG) ficam separados cada um com o valor pago
     function organizarItensExibicao(lista, ordenarAlfabeticoPorDia = false) {
       const resultado = [];
       const mapaUnidades = new Map();
