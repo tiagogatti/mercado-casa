@@ -34,7 +34,7 @@
         <input
           type="text"
           id="busca-produto"
-          placeholder="Ex: Leite, Arroz, Café, Cereal..."
+          placeholder="Ex: Leite, Arroz, Café, Danoninho..."
           class="w-full border border-slate-300 rounded-xl px-4 py-3 text-base focus:outline-none focus:ring-2 focus:ring-emerald-500"
           oninput="buscarPrecos(this.value)"
         />
@@ -73,11 +73,16 @@
         </div>
 
         <div>
-          <label class="block text-xs text-slate-500 mb-1">Cole aqui o texto copiado da página da SEFAZ-SP:</label>
+          <div class="flex justify-between items-center mb-1">
+            <label class="text-xs text-slate-500">Texto copiado da SEFAZ-SP:</label>
+            <button onclick="colarEExtrair()" class="text-xs font-bold text-emerald-700 bg-emerald-50 px-2.5 py-1 rounded-lg border border-emerald-200 active:scale-95">
+              📋 Colar e Extrair
+            </button>
+          </div>
           <textarea
             id="texto-nota-sefaz"
             rows="3"
-            placeholder="Abra a nota da SEFAZ, toque em Selecionar Tudo > Copiar, e cole aqui..."
+            placeholder="Abra a nota da SEFAZ, toque em Selecionar Tudo > Copiar, e toque em Colar e Extrair..."
             class="w-full border border-slate-300 rounded-xl p-2.5 text-xs focus:outline-none focus:ring-2 focus:ring-emerald-500"
           ></textarea>
           <button onclick="extrairTextoSefaz()" class="mt-2 w-full bg-slate-800 text-white text-xs font-bold py-2.5 rounded-xl active:scale-95">
@@ -119,8 +124,11 @@
 
     <!-- ABA 3: HISTÓRICO DE NOTAS -->
     <section id="tab-historico" class="hidden space-y-3">
-      <h2 class="font-bold text-slate-700 px-1">Últimas Compras da Família</h2>
-      <div id="lista-notas" class="space-y-2"></div>
+      <div class="flex justify-between items-center px-1">
+        <h2 class="font-bold text-slate-700">Últimas Compras da Família</h2>
+        <span class="text-[11px] text-slate-400">Toque para ver os itens</span>
+      </div>
+      <div id="lista-notas" class="space-y-2.5"></div>
     </section>
 
   </main>
@@ -227,6 +235,17 @@
       }
     }
 
+    async function colarEExtrair() {
+      try {
+        const texto = await navigator.clipboard.readText();
+        if (!texto) return alert("A área de transferência está vazia. Copie o texto da nota primeiro.");
+        document.getElementById('texto-nota-sefaz').value = texto;
+        extrairTextoSefaz();
+      } catch (err) {
+        alert("Permita o acesso à área de transferência ou cole manualmente na caixa abaixo.");
+      }
+    }
+
     function extrairTextoSefaz() {
       const texto = document.getElementById('texto-nota-sefaz').value;
       const statusEl = document.getElementById('status-leitura');
@@ -235,7 +254,6 @@
         return alert("Cole primeiro o texto copiado da página da SEFAZ-SP.");
       }
 
-      // 1. Extrai Mercado e CNPJ
       const linhas = texto.split(/\r?\n/).map(l => l.trim()).filter(Boolean);
       const idxCnpj = linhas.findIndex(l => l.includes("CNPJ:"));
       if (idxCnpj > 0) {
@@ -244,13 +262,11 @@
         if (matchCnpj) document.getElementById('mercado-cnpj').value = matchCnpj[1];
       }
 
-      // 2. Extrai Data de Emissão
       const matchData = texto.match(/Emissão:\s*(\d{2})\/(\d{2})\/(\d{4})/);
       if (matchData) {
         document.getElementById('nota-data').value = `${matchData[3]}-${matchData[2]}-${matchData[1]}`;
       }
 
-      // 3. Extrai cada item pelo padrão oficial da SEFAZ-SP
       const regexItem = /([^\n\r]+?)\s*\(Código:\s*\d+\s*\)[\s\S]*?Qtde\.:\s*([\d.,]+)[\s\S]*?Vl\.\s*Unit\.:\s*([\d.,]+)/gi;
       const itensExtraidos = [];
       let match;
@@ -324,7 +340,6 @@
 
       if (itens.length === 0) return alert("Adicione pelo menos um item com preço.");
 
-      // Extrai os 44 dígitos da Chave de Acesso (do texto da nota ou do link do QR Code)
       const textoSemEspacos = (textoNota + ' ' + urlNfce).replace(/\s+/g, '');
       const matchChave = textoSemEspacos.match(/\d{44}/);
       const chaveAcesso = matchChave ? matchChave[0] : 'MANUAL-' + Date.now();
@@ -447,7 +462,7 @@
     async function carregarHistoricoNotas() {
       const { data: notas } = await db
         .from('notas_fiscais')
-        .select('data_emissao, valor_total, registrado_por, mercados(nome_fantasia)')
+        .select('id, data_emissao, valor_total, registrado_por, mercados(nome_fantasia)')
         .order('data_emissao', { ascending: false })
         .limit(20);
 
@@ -458,14 +473,80 @@
       }
 
       container.innerHTML = notas.map(n => `
-        <div class="bg-white p-4 rounded-2xl shadow-sm flex justify-between items-center">
-          <div>
-            <p class="font-bold text-slate-800">${n.mercados?.nome_fantasia || 'Mercado'}</p>
-            <p class="text-xs text-slate-400">${new Date(n.data_emissao).toLocaleDateString('pt-BR')} • Lançado por ${n.registrado_por || 'Família'}</p>
+        <div class="bg-white rounded-2xl shadow-sm overflow-hidden border border-slate-100">
+          <div onclick="alternarDetalhesNota('${n.id}')" class="p-4 flex justify-between items-center cursor-pointer active:bg-slate-50">
+            <div>
+              <p class="font-bold text-slate-800">${n.mercados?.nome_fantasia || 'Mercado'}</p>
+              <p class="text-xs text-slate-400">${new Date(n.data_emissao).toLocaleDateString('pt-BR')} • Lançado por ${n.registrado_por || 'Família'}</p>
+            </div>
+            <div class="text-right">
+              <span class="font-bold text-slate-700 block">R$ ${Number(n.valor_total).toFixed(2)}</span>
+              <span id="seta-nota-${n.id}" class="text-[11px] text-emerald-600 font-semibold">▼ Ver itens</span>
+            </div>
           </div>
-          <span class="font-bold text-slate-700">R$ ${Number(n.valor_total).toFixed(2)}</span>
+          <div id="detalhes-nota-${n.id}" class="hidden bg-slate-50 border-t border-slate-100 p-3 space-y-2">
+            <p class="text-xs text-slate-400 text-center py-2">Carregando itens...</p>
+          </div>
         </div>
       `).join('');
+    }
+
+    async function alternarDetalhesNota(notaId) {
+      const box = document.getElementById(`detalhes-nota-${notaId}`);
+      const seta = document.getElementById(`seta-nota-${notaId}`);
+
+      if (!box.classList.contains('hidden')) {
+        box.classList.add('hidden');
+        seta.textContent = '▼ Ver itens';
+        return;
+      }
+
+      box.classList.remove('hidden');
+      seta.textContent = '▲ Ocultar';
+
+      const { data: itens, error } = await db
+        .from('itens_nota')
+        .select('descricao_original, quantidade, valor_unitario, valor_total')
+        .eq('nota_id', notaId)
+        .order('descricao_original', { ascending: true });
+
+      if (error || !itens || itens.length === 0) {
+        box.innerHTML = `
+          <p class="text-xs text-slate-500 text-center py-1">Nenhum item encontrado nesta nota.</p>
+          <button onclick="excluirNota('${notaId}')" class="w-full mt-1 text-xs text-red-600 font-semibold py-1.5 border border-red-200 rounded-lg bg-white">
+            🗑️ Excluir esta nota
+          </button>
+        `;
+        return;
+      }
+
+      box.innerHTML = `
+        <div class="text-[11px] font-bold uppercase text-slate-400 pb-1 border-b border-slate-200 flex justify-between">
+          <span>${itens.length} produtos registrados</span>
+          <span>Total item</span>
+        </div>
+        <div class="divide-y divide-slate-200/70 max-h-80 overflow-y-auto">
+          ${itens.map(it => `
+            <div class="py-1.5 flex justify-between items-center text-xs">
+              <div class="pr-2">
+                <p class="font-medium text-slate-700">${it.descricao_original}</p>
+                <p class="text-[11px] text-slate-400">${Number(it.quantidade)} x R$ ${Number(it.valor_unitario).toFixed(2)}</p>
+              </div>
+              <span class="font-bold text-slate-700 whitespace-nowrap">R$ ${Number(it.valor_total).toFixed(2)}</span>
+            </div>
+          `).join('')}
+        </div>
+        <button onclick="excluirNota('${notaId}')" class="w-full mt-2 text-xs text-red-600 font-semibold py-2 border border-red-200 rounded-xl bg-white active:bg-red-50">
+          🗑️ Excluir nota completa
+        </button>
+      `;
+    }
+
+    async function excluirNota(notaId) {
+      if (!confirm("Tem certeza que deseja excluir esta nota e todos os seus itens?")) return;
+      await db.from('itens_nota').delete().eq('nota_id', notaId);
+      await db.from('notas_fiscais').delete().eq('id', notaId);
+      carregarHistoricoNotas();
     }
 
     if ('serviceWorker' in navigator) {
