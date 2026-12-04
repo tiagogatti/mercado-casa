@@ -51,28 +51,38 @@
     <section id="tab-lancar" class="hidden space-y-4">
       <div class="bg-white p-4 rounded-2xl shadow-sm space-y-3">
         <div class="flex justify-between items-center">
-          <h2 class="font-bold text-slate-700">1. Ler QR Code da Nota</h2>
+          <h2 class="font-bold text-slate-700">1. Ler QR Code ou Colar Nota</h2>
           <button onclick="iniciarScanner()" class="bg-emerald-600 text-white text-xs font-semibold px-3 py-2 rounded-lg active:scale-95">
-            📷 Abrir Câmera
+            📷 Ler QR Code
           </button>
         </div>
         <div id="reader" class="w-full rounded-xl overflow-hidden hidden"></div>
 
+        <div id="box-link-sefaz" class="hidden bg-emerald-50 border border-emerald-200 p-3 rounded-xl space-y-2">
+          <p class="text-xs text-emerald-800 font-medium">1º Toque abaixo para abrir a nota no navegador, selecione tudo e copie o texto:</p>
+          <a id="link-abrir-sefaz" href="#" target="_blank" class="block text-center bg-emerald-600 text-white text-xs font-bold py-2 rounded-lg">
+            🌐 Abrir Nota da SEFAZ-SP
+          </a>
+        </div>
+
         <div>
-          <label class="block text-xs text-slate-500 mb-1">Ou cole o link da SEFAZ-SP</label>
-          <div class="flex gap-2">
-            <input type="url" id="url-nfce" placeholder="https://www.nfce.fazenda.sp.gov.br/..." class="flex-1 border border-slate-300 rounded-xl px-3 py-2 text-xs" />
-            <button onclick="importarNotaSefaz()" id="btn-importar" class="bg-slate-800 text-white text-xs font-semibold px-3 py-2 rounded-xl whitespace-nowrap">
-              ⚡ Ler Nota
-            </button>
-          </div>
-          <p id="status-leitura" class="text-xs text-emerald-600 mt-1 hidden"></p>
+          <label class="block text-xs text-slate-500 mb-1">Cole aqui o texto copiado da página da SEFAZ-SP:</label>
+          <textarea
+            id="texto-nota-sefaz"
+            rows="3"
+            placeholder="Abra a nota da SEFAZ, toque em Selecionar Tudo > Copiar, e cole aqui..."
+            class="w-full border border-slate-300 rounded-xl p-2.5 text-xs focus:outline-none focus:ring-2 focus:ring-emerald-500"
+          ></textarea>
+          <button onclick="extrairTextoSefaz()" class="mt-2 w-full bg-slate-800 text-white text-xs font-bold py-2.5 rounded-xl active:scale-95">
+            ⚡ Extrair Todos os Itens Automaticamente
+          </button>
+          <p id="status-leitura" class="text-xs text-emerald-600 mt-1.5 hidden"></p>
         </div>
       </div>
 
       <!-- Formulário da Compra -->
       <div class="bg-white p-4 rounded-2xl shadow-sm space-y-3">
-        <h2 class="font-bold text-slate-700">2. Dados da Compra</h2>
+        <h2 class="font-bold text-slate-700">2. Conferir e Salvar</h2>
         <div class="grid grid-cols-2 gap-2">
           <div>
             <label class="block text-xs text-slate-500 mb-1">Mercado</label>
@@ -84,6 +94,7 @@
           </div>
         </div>
         <input type="hidden" id="mercado-cnpj" />
+        <input type="hidden" id="url-nfce" />
 
         <div class="border-t pt-3">
           <div class="flex justify-between items-center mb-2">
@@ -162,54 +173,65 @@
         { fps: 10, qrbox: { width: 250, height: 250 } },
         (decodedText) => {
           document.getElementById('url-nfce').value = decodedText;
+          document.getElementById('link-abrir-sefaz').href = decodedText;
+          document.getElementById('box-link-sefaz').classList.remove('hidden');
           html5QrCode.stop().then(() => readerEl.classList.add('hidden'));
-          importarNotaSefaz();
         },
         () => {}
       ).catch(err => alert("Erro ao acessar câmera: " + err));
     }
 
-    async function importarNotaSefaz() {
-      const url = document.getElementById('url-nfce').value.trim();
+    function extrairTextoSefaz() {
+      const texto = document.getElementById('texto-nota-sefaz').value;
       const statusEl = document.getElementById('status-leitura');
-      const btn = document.getElementById('btn-importar');
 
-      if (!url) return alert("Leia o QR Code ou cole o link da nota primeiro.");
-
-      btn.disabled = true;
-      btn.textContent = "⏳ Lendo...";
-      statusEl.classList.remove('hidden', 'text-red-600');
-      statusEl.classList.add('text-emerald-600');
-      statusEl.textContent = "Consultando dados na SEFAZ-SP...";
-
-      try {
-        const { data, error } = await db.functions.invoke('ler-nfce-sp', {
-          body: { url }
-        });
-
-        if (error) throw new Error(error.message || "Erro ao chamar leitor.");
-        if (data.error) throw new Error(data.error);
-
-        document.getElementById('mercado-nome').value = data.mercado.nome;
-        document.getElementById('mercado-cnpj').value = data.mercado.cnpj || '';
-        document.getElementById('nota-data').value = data.data_emissao;
-
-        const container = document.getElementById('lista-itens-form');
-        container.innerHTML = '';
-
-        data.itens.forEach(item => {
-          adicionarLinhaItem(item.nome_original, item.quantidade, item.valor_unitario);
-        });
-
-        statusEl.textContent = `✅ ${data.itens.length} itens importados com sucesso!`;
-      } catch (err) {
-        statusEl.classList.remove('text-emerald-600');
-        statusEl.classList.add('text-red-600');
-        statusEl.textContent = `❌ ${err.message}`;
-      } finally {
-        btn.disabled = false;
-        btn.textContent = "⚡ Ler Nota";
+      if (!texto || texto.trim().length < 20) {
+        return alert("Cole primeiro o texto copiado da página da SEFAZ-SP.");
       }
+
+      // 1. Extrai Mercado e CNPJ
+      const linhas = texto.split(/\r?\n/).map(l => l.trim()).filter(Boolean);
+      const idxCnpj = linhas.findIndex(l => l.includes("CNPJ:"));
+      if (idxCnpj > 0) {
+        document.getElementById('mercado-nome').value = linhas[idxCnpj - 1];
+        const matchCnpj = linhas[idxCnpj].match(/CNPJ:\s*([\d./-]+)/);
+        if (matchCnpj) document.getElementById('mercado-cnpj').value = matchCnpj[1];
+      }
+
+      // 2. Extrai Data de Emissão
+      const matchData = texto.match(/Emissão:\s*(\d{2})\/(\d{2})\/(\d{4})/);
+      if (matchData) {
+        document.getElementById('nota-data').value = `${matchData[3]}-${matchData[2]}-${matchData[1]}`;
+      }
+
+      // 3. Extrai cada item pelo padrão oficial da SEFAZ-SP:
+      // NOME DO PRODUTO (Código: 12345) ... Qtde.: 1 ... Vl. Unit.: 2,20 ... Vl. Total 2,20
+      const regexItem = /([^\n\r]+?)\s*\(Código:\s*\d+\s*\)[\s\S]*?Qtde\.:\s*([\d.,]+)[\s\S]*?Vl\.\s*Unit\.:\s*([\d.,]+)/gi;
+      const itensExtraidos = [];
+      let match;
+
+      while ((match = regexItem.exec(texto)) !== null) {
+        const nome = match[1].trim();
+        const qtd = parseFloat(match[2].replace(/\./g, '').replace(',', '.')) || 1;
+        const unit = parseFloat(match[3].replace(/\./g, '').replace(',', '.')) || 0;
+        if (nome && unit > 0) {
+          itensExtraidos.push({ nome, qtd, unit });
+        }
+      }
+
+      statusEl.classList.remove('hidden');
+      if (itensExtraidos.length === 0) {
+        statusEl.className = "text-xs text-red-600 mt-1.5";
+        statusEl.textContent = "❌ Não encontrei itens no texto. Certifique-se de selecionar e copiar toda a página da nota.";
+        return;
+      }
+
+      const container = document.getElementById('lista-itens-form');
+      container.innerHTML = '';
+      itensExtraidos.forEach(item => adicionarLinhaItem(item.nome, item.qtd, item.unit));
+
+      statusEl.className = "text-xs text-emerald-600 font-semibold mt-1.5";
+      statusEl.textContent = `✅ ${itensExtraidos.length} itens importados com sucesso! Confira e salve abaixo.`;
     }
 
     function adicionarLinhaItem(nome = '', qtd = 1, preco = '') {
@@ -300,9 +322,11 @@
         }
 
         alert(`✅ Nota salva com ${itens.length} itens! Total: R$ ${totalNota.toFixed(2)}`);
+        document.getElementById('texto-nota-sefaz').value = '';
         document.getElementById('url-nfce').value = '';
         document.getElementById('mercado-nome').value = '';
         document.getElementById('mercado-cnpj').value = '';
+        document.getElementById('box-link-sefaz').classList.add('hidden');
         document.getElementById('status-leitura').classList.add('hidden');
         document.getElementById('lista-itens-form').innerHTML = '';
         adicionarLinhaItem();
