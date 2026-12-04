@@ -303,6 +303,7 @@
       const mercadoCnpj = document.getElementById('mercado-cnpj').value.trim();
       const dataCompra = document.getElementById('nota-data').value;
       const urlNfce = document.getElementById('url-nfce').value.trim();
+      const textoNota = document.getElementById('texto-nota-sefaz').value;
       const usuario = document.getElementById('usuario-atual').value;
 
       if (!mercadoNome) return alert("Informe o nome do mercado.");
@@ -323,6 +324,11 @@
 
       if (itens.length === 0) return alert("Adicione pelo menos um item com preço.");
 
+      // Extrai os 44 dígitos da Chave de Acesso (do texto da nota ou do link do QR Code)
+      const textoSemEspacos = (textoNota + ' ' + urlNfce).replace(/\s+/g, '');
+      const matchChave = textoSemEspacos.match(/\d{44}/);
+      const chaveAcesso = matchChave ? matchChave[0] : 'MANUAL-' + Date.now();
+
       btn.disabled = true;
       btn.textContent = "⏳ Salvando...";
 
@@ -339,6 +345,7 @@
         const { data: nota, error: errN } = await db.from('notas_fiscais')
           .insert({
             mercado_id: mercado.id,
+            chave_acesso: chaveAcesso,
             url_qrcode: urlNfce || null,
             data_emissao: new Date(dataCompra + 'T12:00:00').toISOString(),
             valor_total: totalNota,
@@ -347,6 +354,9 @@
           .select('id').single();
         if (errN) throw errN;
 
+        const dataIso = new Date(dataCompra + 'T12:00:00').toISOString();
+        const registrosItens = [];
+
         for (const item of itens) {
           let { data: prod } = await db.from('produtos_padrao').select('id').ilike('nome_padrao', item.nome).maybeSingle();
           if (!prod) {
@@ -354,7 +364,7 @@
             prod = novoP;
           }
 
-          await db.from('itens_nota').insert({
+          registrosItens.push({
             nota_id: nota.id,
             produto_padrao_id: prod.id,
             mercado_id: mercado.id,
@@ -362,9 +372,12 @@
             quantidade: item.qtd,
             valor_unitario: item.preco,
             valor_total: item.total,
-            data_compra: new Date(dataCompra + 'T12:00:00').toISOString()
+            data_compra: dataIso
           });
         }
+
+        const { error: errItens } = await db.from('itens_nota').insert(registrosItens);
+        if (errItens) throw errItens;
 
         alert(`✅ Nota salva com ${itens.length} itens! Total: R$ ${totalNota.toFixed(2)}`);
         document.getElementById('texto-nota-sefaz').value = '';
