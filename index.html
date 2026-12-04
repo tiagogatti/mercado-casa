@@ -19,25 +19,32 @@
       <p class="text-xs text-emerald-100" id="status-db">Conectando à nuvem...</p>
     </div>
     <select id="usuario-atual" class="bg-emerald-700 text-white text-xs rounded-lg px-2 py-1.5 border border-emerald-500">
-      <option value="Marido">👤 Eu</option>
-      <option value="Esposa">👩 Esposa</option>
+      <option value="Marido">👤 Tiago</option>
+      <option value="Esposa">👩 Mariana</option>
     </select>
   </header>
 
   <!-- Conteúdo Principal -->
-  <main class="max-w-lg mx-auto p-4 space-y-5">
+  <main class="max-w-lg mx-auto p-4 space-y-4">
 
     <!-- ABA 1: COMPARADOR DE PREÇOS & FEED DE ITENS -->
-    <section id="tab-comparar" class="space-y-4">
-      <div class="bg-white p-4 rounded-2xl shadow-sm">
-        <label class="block text-xs font-semibold uppercase text-slate-500 mb-1">Buscar produto no histórico</label>
-        <input
-          type="text"
-          id="busca-produto"
-          placeholder="Ex: Leite, Arroz, Café, Danoninho..."
-          class="w-full border border-slate-300 rounded-xl px-4 py-3 text-base focus:outline-none focus:ring-2 focus:ring-emerald-500"
-          oninput="buscarPrecos(this.value)"
-        />
+    <section id="tab-comparar" class="space-y-3.5">
+      <div class="bg-white p-3.5 rounded-2xl shadow-sm border border-slate-200/70">
+        <label class="block text-[11px] font-bold uppercase tracking-wider text-slate-400 mb-1.5">Buscar produto no histórico</label>
+        <div class="relative">
+          <input
+            type="text"
+            id="busca-produto"
+            placeholder="Ex: Leite, Arroz, Bolo, Ovos..."
+            class="w-full bg-slate-50 border border-slate-200 rounded-xl pl-3.5 pr-9 py-2.5 text-sm focus:bg-white focus:outline-none focus:ring-2 focus:ring-emerald-500 transition"
+            oninput="buscarPrecos(this.value)"
+          />
+          <button
+            id="btn-limpar-busca"
+            onclick="limparBusca()"
+            class="hidden absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 text-xs font-bold px-1.5 py-0.5"
+          >✕</button>
+        </div>
       </div>
 
       <div id="resultados-busca" class="space-y-2.5">
@@ -158,7 +165,6 @@
     let html5QrCode = null;
     document.getElementById('nota-data').valueAsDate = new Date();
 
-    // Controle de paginação infinita na aba Comparar
     const TAMANHO_PAGINA = 40;
     let itensFeedBrutos = [];
     let carregandoFeed = false;
@@ -177,7 +183,6 @@
       adicionarLinhaItem();
     });
 
-    // Detecta rolagem próxima ao fim da tela para carregar mais itens
     window.addEventListener('scroll', () => {
       const abaCompararVisivel = !document.getElementById('tab-comparar').classList.contains('hidden');
       if (!abaCompararVisivel || modoBuscaAtivo || carregandoFeed || fimDoFeed) return;
@@ -187,6 +192,16 @@
         carregarUltimosPrecos(false);
       }
     });
+
+    function limparUnidade(unRaw) {
+      const limpa = (unRaw || 'UN').replace(/[^A-Za-z]/g, '').toUpperCase();
+      return limpa || 'UN';
+    }
+
+    function ehPorPeso(unRaw) {
+      const un = limparUnidade(unRaw);
+      return un === 'KG' || un === 'G' || un === 'GR';
+    }
 
     function mudarAba(aba) {
       pararScanner();
@@ -296,14 +311,14 @@
         document.getElementById('nota-data').value = `${matchData[3]}-${matchData[2]}-${matchData[1]}`;
       }
 
-      const regexItem = /([^\n\r]+?)\s*\(Código:\s*\d+\s*\)[\s\S]*?Qtde\.:\s*([\d.,]+)[\s\S]*?UN:\s*([A-Z0-9]+)[\s\S]*?Vl\.\s*Unit\.:\s*([\d.,]+)/gi;
+      const regexItem = /([^\n\r]+?)\s*\(Código:\s*\d+\s*\)[\s\S]*?Qtde\.:\s*([\d.,]+)[\s\S]*?UN:\s*([A-Za-z]+)[\s\S]*?Vl\.\s*Unit\.:\s*([\d.,]+)/gi;
       const itensExtraidos = [];
       let match;
 
       while ((match = regexItem.exec(texto)) !== null) {
         const nome = match[1].trim();
         const qtd = parseFloat(match[2].replace(/\./g, '').replace(',', '.')) || 1;
-        const unidade = (match[3] || 'UN').trim().toUpperCase();
+        const unidade = limparUnidade(match[3]);
         const unit = parseFloat(match[4].replace(/\./g, '').replace(',', '.')) || 0;
         if (nome && unit > 0) {
           itensExtraidos.push({ nome, qtd, unidade, unit });
@@ -333,7 +348,7 @@
         <input type="text" placeholder="Produto" value="${nome}" class="col-span-6 border border-slate-300 rounded-lg px-2 py-1.5 text-xs item-nome" />
         <input type="number" step="0.001" value="${qtd}" placeholder="Qtd" class="col-span-2 border border-slate-300 rounded-lg px-1.5 py-1.5 text-xs text-center item-qtd" />
         <input type="number" step="0.01" value="${preco}" placeholder="R$ Un." class="col-span-3 border border-slate-300 rounded-lg px-1.5 py-1.5 text-xs item-preco" />
-        <input type="hidden" value="${unidade}" class="item-unidade" />
+        <input type="hidden" value="${limparUnidade(unidade)}" class="item-unidade" />
         <button onclick="this.parentElement.remove(); atualizarContador();" class="col-span-1 text-red-400 font-bold text-sm">✕</button>
       `;
       container.appendChild(div);
@@ -363,7 +378,7 @@
         const nome = linha.querySelector('.item-nome').value.trim();
         const qtd = parseFloat(linha.querySelector('.item-qtd').value) || 1;
         const preco = parseFloat(linha.querySelector('.item-preco').value) || 0;
-        const unidade = (linha.querySelector('.item-unidade')?.value || 'UN').trim() || 'UN';
+        const unidade = limparUnidade(linha.querySelector('.item-unidade')?.value);
         if (nome && preco > 0) {
           itens.push({ nome, qtd, unidade, preco, total: qtd * preco });
           totalNota += qtd * preco;
@@ -451,48 +466,85 @@
       }
     }
 
-    // Agrupa itens idênticos da mesma compra/preço somando a quantidade
-    function agruparItensRepetidos(lista) {
-      const mapa = new Map();
-      for (const item of lista) {
-        const nomeNorm = (item.descricao_original || '').trim().toUpperCase();
-        const mercado = item.notas_fiscais?.mercados?.nome_fantasia || 'Mercado';
-        const dataKey = (item.data_compra || '').slice(0, 10);
-        const precoKey = Number(item.valor_unitario).toFixed(2);
-        const chave = `${nomeNorm}|${mercado}|${dataKey}|${precoKey}`;
+    // Junta apenas itens por UNIDADE; itens por PESO (KG) ficam separados cada um com o valor pago
+    function organizarItensExibicao(lista) {
+      const resultado = [];
+      const mapaUnidades = new Map();
 
-        if (mapa.has(chave)) {
-          const existente = mapa.get(chave);
-          existente.quantidade += Number(item.quantidade) || 1;
-        } else {
-          mapa.set(chave, {
+      for (const item of lista) {
+        const unLimpa = limparUnidade(item.unidade);
+        const qtd = Number(item.quantidade) || 1;
+        const unit = Number(item.valor_unitario) || 0;
+        const total = Number(item.valor_total) || (qtd * unit);
+
+        if (ehPorPeso(unLimpa)) {
+          resultado.push({
             ...item,
-            quantidade: Number(item.quantidade) || 1
+            unidade: unLimpa,
+            quantidade: qtd,
+            valor_unitario: unit,
+            valor_total: total,
+            por_peso: true
           });
+        } else {
+          const nomeNorm = (item.descricao_original || '').trim().toUpperCase();
+          const mercado = item.notas_fiscais?.mercados?.nome_fantasia || 'Mercado';
+          const dataKey = (item.data_compra || '').slice(0, 10);
+          const precoKey = unit.toFixed(2);
+          const chave = `${nomeNorm}|${mercado}|${dataKey}|${precoKey}`;
+
+          if (mapaUnidades.has(chave)) {
+            const existente = mapaUnidades.get(chave);
+            existente.quantidade += qtd;
+            existente.valor_total += total;
+          } else {
+            const novo = {
+              ...item,
+              unidade: unLimpa,
+              quantidade: qtd,
+              valor_unitario: unit,
+              valor_total: total,
+              por_peso: false
+            };
+            mapaUnidades.set(chave, novo);
+            resultado.push(novo);
+          }
         }
       }
-      return Array.from(mapa.values());
+      return resultado;
+    }
+
+    function limparBusca() {
+      const input = document.getElementById('busca-produto');
+      input.value = '';
+      document.getElementById('btn-limpar-busca').classList.add('hidden');
+      modoBuscaAtivo = false;
+      carregarUltimosPrecos(true);
     }
 
     async function buscarPrecos(termo) {
       const limpo = termo.trim();
+      const btnLimpar = document.getElementById('btn-limpar-busca');
+
       if (!limpo || limpo.length < 2) {
+        btnLimpar.classList.add('hidden');
         modoBuscaAtivo = false;
         return carregarUltimosPrecos(true);
       }
 
+      btnLimpar.classList.remove('hidden');
       modoBuscaAtivo = true;
       document.getElementById('sentinela-scroll').classList.add('hidden');
 
       const { data } = await db
         .from('itens_nota')
-        .select('descricao_original, quantidade, unidade, valor_unitario, data_compra, notas_fiscais(mercados(nome_fantasia))')
+        .select('descricao_original, quantidade, unidade, valor_unitario, valor_total, data_compra, notas_fiscais(mercados(nome_fantasia))')
         .ilike('descricao_original', `%${limpo}%`)
         .order('valor_unitario', { ascending: true })
         .limit(80);
 
-      const agrupados = agruparItensRepetidos(data || []);
-      renderizarComparacao(agrupados, `Resultados para "${limpo}" (${agrupados.length})`);
+      const organizados = organizarItensExibicao(data || []);
+      renderizarComparacao(organizados, `Resultados para "${limpo}" (${organizados.length})`);
     }
 
     async function carregarUltimosPrecos(reiniciar = false) {
@@ -514,7 +566,7 @@
 
       const { data, error } = await db
         .from('itens_nota')
-        .select('descricao_original, quantidade, unidade, valor_unitario, data_compra, notas_fiscais(mercados(nome_fantasia))')
+        .select('descricao_original, quantidade, unidade, valor_unitario, valor_total, data_compra, notas_fiscais(mercados(nome_fantasia))')
         .order('data_compra', { ascending: false })
         .order('id', { ascending: false })
         .range(inicio, fim);
@@ -523,31 +575,38 @@
 
       if (error || !data || data.length === 0) {
         fimDoFeed = true;
-        const agrupados = agruparItensRepetidos(itensFeedBrutos);
-        if (agrupados.length === 0) {
+        const organizados = organizarItensExibicao(itensFeedBrutos);
+        if (organizados.length === 0) {
           sentinela.classList.add('hidden');
           renderizarComparacao([], 'Últimos preços registrados');
         } else {
-          sentinela.textContent = `✓ Todos os ${agrupados.length} produtos carregados`;
+          sentinela.textContent = `✓ Todos os ${organizados.length} itens carregados`;
         }
         return;
       }
 
       itensFeedBrutos = itensFeedBrutos.concat(data);
-      const agrupados = agruparItensRepetidos(itensFeedBrutos);
+      const organizados = organizarItensExibicao(itensFeedBrutos);
 
       if (data.length < TAMANHO_PAGINA) {
         fimDoFeed = true;
-        sentinela.textContent = `✓ Todos os ${agrupados.length} produtos carregados`;
+        sentinela.textContent = `✓ Todos os ${organizados.length} itens carregados`;
       } else {
         sentinela.textContent = 'Role para carregar mais...';
       }
 
-      renderizarComparacao(agrupados, `Últimos produtos comprados (${agrupados.length})`);
+      renderizarComparacao(organizados, `Últimos itens comprados (${organizados.length})`);
     }
 
-    function formatarQtd(qtd) {
-      return Number.isInteger(qtd) ? qtd.toString() : qtd.toFixed(3).replace(/\.?0+$/, '');
+    function formatarQtd(qtd, porPeso) {
+      if (porPeso) {
+        return qtd.toFixed(3).replace('.', ',');
+      }
+      return Number.isInteger(qtd) ? qtd.toString() : qtd.toFixed(2).replace('.', ',');
+    }
+
+    function formatarMoeda(valor) {
+      return Number(valor).toFixed(2).replace('.', ',');
     }
 
     function renderizarComparacao(itens, titulo) {
@@ -557,24 +616,58 @@
         return;
       }
 
-      container.innerHTML = `<p class="text-xs font-bold uppercase text-slate-400 px-1">${titulo}</p>` +
+      const ehBusca = titulo.startsWith('Resultados');
+
+      container.innerHTML = `<p class="text-[11px] font-bold uppercase tracking-wider text-slate-400 px-1">${titulo}</p>` +
         itens.map((item, idx) => {
-          const destaque = idx === 0 && titulo.startsWith('Resultados') ? 'border-l-4 border-emerald-500 bg-emerald-50/40' : 'bg-white';
+          const isMenorPreco = ehBusca && idx === 0;
+          const bordaCard = isMenorPreco
+            ? 'border-l-4 border-emerald-500 bg-emerald-50/50 border-y border-r border-emerald-200/70'
+            : 'bg-white border border-slate-200/70';
+
           const dataFmt = new Date(item.data_compra).toLocaleDateString('pt-BR');
           const nomeMercado = item.notas_fiscais?.mercados?.nome_fantasia || 'Mercado';
-          const qtdFmt = formatarQtd(item.quantidade);
-          const un = item.unidade || 'UN';
+          const un = item.unidade;
+          const qtdFmt = formatarQtd(item.quantidade, item.por_peso);
+
+          // Preço principal e subtexto:
+          // - Peso: destaque no valor pago naquela embalagem; discreto o R$/kg
+          // - Unidade: destaque no valor unitário; discreto o total se qtd > 1
+          const precoDestaque = item.por_peso
+            ? formatarMoeda(item.valor_total)
+            : formatarMoeda(item.valor_unitario);
+
+          let subtextoPreco = '';
+          if (item.por_peso) {
+            subtextoPreco = `<span class="block text-[11px] text-slate-400 mt-0.5">R$ ${formatarMoeda(item.valor_unitario)}/${un.toLowerCase()}</span>`;
+          } else if (item.quantidade > 1) {
+            subtextoPreco = `<span class="block text-[11px] text-slate-400 mt-0.5">Total: R$ ${formatarMoeda(item.valor_total)}</span>`;
+          } else {
+            subtextoPreco = `<span class="block text-[11px] text-slate-400 mt-0.5">cada (${un})</span>`;
+          }
+
+          const badgeQtd = item.por_peso
+            ? `<span class="inline-flex items-center px-2 py-0.5 rounded-md text-[11px] font-semibold bg-amber-50 text-amber-700 border border-amber-200/70">⚖️ ${qtdFmt} ${un.toLowerCase()}</span>`
+            : `<span class="inline-flex items-center px-2 py-0.5 rounded-md text-[11px] font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200/70">📦 ${qtdFmt} ${un}</span>`;
+
           return `
-            <div class="${destaque} p-3.5 rounded-2xl shadow-sm flex justify-between items-center">
-              <div class="pr-2">
-                <p class="font-bold text-slate-800 text-sm">${item.descricao_original}</p>
-                <p class="text-xs text-slate-500">🏪 ${nomeMercado} • 📅 ${dataFmt}</p>
-                <p class="text-[11px] font-semibold text-emerald-700 mt-0.5">Qtd: ${qtdFmt} ${un}</p>
+            <div class="${bordaCard} p-3.5 rounded-2xl shadow-sm">
+              <div class="flex justify-between items-start gap-3">
+                <div class="min-w-0 flex-1">
+                  <p class="font-bold text-slate-800 text-[13px] leading-snug break-words">${item.descricao_original}</p>
+                  <div class="mt-2 flex flex-wrap items-center gap-1.5">
+                    ${badgeQtd}
+                    ${isMenorPreco ? '<span class="inline-flex items-center px-2 py-0.5 rounded-md text-[10px] font-bold uppercase bg-emerald-600 text-white">Menor Preço</span>' : ''}
+                  </div>
+                </div>
+                <div class="text-right shrink-0">
+                  <span class="text-lg font-extrabold text-emerald-700 leading-none">R$ ${precoDestaque}</span>
+                  ${subtextoPreco}
+                </div>
               </div>
-              <div class="text-right whitespace-nowrap">
-                <span class="text-base font-extrabold text-emerald-700">R$ ${Number(item.valor_unitario).toFixed(2)}</span>
-                <span class="block text-[10px] text-slate-400">por ${un}</span>
-                ${idx === 0 && titulo.startsWith('Resultados') ? '<span class="block text-[10px] font-bold text-emerald-600 uppercase">Menor Preço</span>' : ''}
+              <div class="mt-2.5 pt-2 border-t border-slate-100 flex justify-between items-center text-[11px] text-slate-400">
+                <span class="truncate pr-2">🏪 ${nomeMercado}</span>
+                <span class="shrink-0 font-medium">📅 ${dataFmt}</span>
               </div>
             </div>
           `;
@@ -595,14 +688,14 @@
       }
 
       container.innerHTML = notas.map(n => `
-        <div class="bg-white rounded-2xl shadow-sm overflow-hidden border border-slate-100">
+        <div class="bg-white rounded-2xl shadow-sm overflow-hidden border border-slate-200/70">
           <div onclick="alternarDetalhesNota('${n.id}')" class="p-4 flex justify-between items-center cursor-pointer active:bg-slate-50">
-            <div>
-              <p class="font-bold text-slate-800">${n.mercados?.nome_fantasia || 'Mercado'}</p>
-              <p class="text-xs text-slate-400">${new Date(n.data_emissao).toLocaleDateString('pt-BR')} • Lançado por ${n.registrado_por || 'Família'}</p>
+            <div class="min-w-0 pr-3">
+              <p class="font-bold text-slate-800 text-sm truncate">${n.mercados?.nome_fantasia || 'Mercado'}</p>
+              <p class="text-xs text-slate-400 mt-0.5">${new Date(n.data_emissao).toLocaleDateString('pt-BR')} • Lançado por ${n.registrado_por || 'Família'}</p>
             </div>
-            <div class="text-right">
-              <span class="font-bold text-slate-700 block">R$ ${Number(n.valor_total).toFixed(2)}</span>
+            <div class="text-right shrink-0">
+              <span class="font-extrabold text-slate-800 block">R$ ${formatarMoeda(n.valor_total)}</span>
               <span id="seta-nota-${n.id}" class="text-[11px] text-emerald-600 font-semibold">▼ Ver itens</span>
             </div>
           </div>
@@ -648,15 +741,20 @@
           <span>Total item</span>
         </div>
         <div class="divide-y divide-slate-200/70 max-h-80 overflow-y-auto">
-          ${itens.map(it => `
-            <div class="py-1.5 flex justify-between items-center text-xs">
-              <div class="pr-2">
-                <p class="font-medium text-slate-700">${it.descricao_original}</p>
-                <p class="text-[11px] text-slate-400">${Number(it.quantidade)} ${it.unidade || 'UN'} x R$ ${Number(it.valor_unitario).toFixed(2)}</p>
+          ${itens.map(it => {
+            const un = limparUnidade(it.unidade);
+            const porPeso = ehPorPeso(un);
+            const qtdFmt = formatarQtd(Number(it.quantidade), porPeso);
+            return `
+              <div class="py-1.5 flex justify-between items-center text-xs">
+                <div class="pr-2">
+                  <p class="font-medium text-slate-700">${it.descricao_original}</p>
+                  <p class="text-[11px] text-slate-400">${qtdFmt} ${un} x R$ ${formatarMoeda(it.valor_unitario)}</p>
+                </div>
+                <span class="font-bold text-slate-700 whitespace-nowrap">R$ ${formatarMoeda(it.valor_total)}</span>
               </div>
-              <span class="font-bold text-slate-700 whitespace-nowrap">R$ ${Number(it.valor_total).toFixed(2)}</span>
-            </div>
-          `).join('')}
+            `;
+          }).join('')}
         </div>
         <button onclick="excluirNota('${notaId}')" class="w-full mt-2 text-xs text-red-600 font-semibold py-2 border border-red-200 rounded-xl bg-white active:bg-red-50">
           🗑️ Excluir nota completa
