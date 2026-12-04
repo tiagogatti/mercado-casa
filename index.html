@@ -1,0 +1,395 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <meta name="theme-color" content="#059669" />
+  <title>Mercado Casa — Comparador & Notas</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script src="https://unpkg.com/html5-qrcode" type="text/javascript"></script>
+</head>
+<body class="bg-slate-100 text-slate-800 pb-24 font-sans">
+
+  <!-- Cabeçalho -->
+  <header class="bg-emerald-600 text-white p-4 shadow-md sticky top-0 z-20 flex justify-between items-center">
+    <div>
+      <h1 class="text-lg font-bold tracking-tight">🛒 Mercado Casa</h1>
+      <p class="text-xs text-emerald-100" id="status-db">Conectando à nuvem...</p>
+    </div>
+    <select id="usuario-atual" class="bg-emerald-700 text-white text-xs rounded-lg px-2 py-1.5 border border-emerald-500">
+      <option value="Marido">👤 Eu</option>
+      <option value="Esposa">👩 Esposa</option>
+    </select>
+  </header>
+
+  <!-- Conteúdo Principal -->
+  <main class="max-w-lg mx-auto p-4 space-y-5">
+
+    <!-- ABA 1: COMPARADOR DE PREÇOS -->
+    <section id="tab-comparar" class="space-y-4">
+      <div class="bg-white p-4 rounded-2xl shadow-sm">
+        <label class="block text-xs font-semibold uppercase text-slate-500 mb-1">Buscar produto no histórico</label>
+        <input type="text" id="busca-produto" placeholder="Ex: Leite, Arroz, Café, Carne..."
+          class="w-full border border-slate-300 rounded-xl px-3.5 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500" />
+      </div>
+
+      <div id="lista-comparacao" class="space-y-3">
+        <div class="text-center text-sm text-slate-400 py-8">Carregando histórico de preços...</div>
+      </div>
+    </section>
+
+    <!-- ABA 2: LER QR CODE / CADASTRAR NOTA -->
+    <section id="tab-escanear" class="hidden space-y-4">
+      <div class="bg-white p-4 rounded-2xl shadow-sm space-y-3">
+        <h2 class="font-bold text-base text-slate-800">1. Ler QR Code da NFC-e</h2>
+        <div id="reader" class="w-full rounded-xl overflow-hidden bg-black hidden"></div>
+        <button id="btn-camera" onclick="iniciarCamera()"
+          class="w-full bg-emerald-600 hover:bg-emerald-700 text-white font-semibold py-3 rounded-xl shadow-sm flex items-center justify-center gap-2">
+          📷 Abrir Câmera para QR Code
+        </button>
+
+        <div id="resultado-qr" class="hidden bg-emerald-50 border border-emerald-200 p-3 rounded-xl text-xs space-y-2">
+          <p class="font-semibold text-emerald-800">✅ QR Code capturado!</p>
+          <p class="break-all text-slate-600" id="qr-url-texto"></p>
+          <a id="link-sefaz" href="#" target="_blank"
+            class="inline-block bg-emerald-600 text-white font-semibold px-3 py-2 rounded-lg">
+            Abrir Nota na SEFAZ-SP ↗
+          </a>
+          <p class="text-slate-500">Abra a nota, selecione tudo e copie a lista de itens, depois cole abaixo.</p>
+        </div>
+      </div>
+
+      <!-- Formulário de Lançamento da Nota -->
+      <div class="bg-white p-4 rounded-2xl shadow-sm space-y-3">
+        <h2 class="font-bold text-base text-slate-800">2. Dados da Compra</h2>
+
+        <div class="grid grid-cols-2 gap-2">
+          <div>
+            <label class="text-xs text-slate-500">Mercado</label>
+            <input type="text" id="nota-mercado" placeholder="Ex: Supermercado Sete"
+              class="w-full border border-slate-300 rounded-xl px-3 py-2 text-sm" />
+          </div>
+          <div>
+            <label class="text-xs text-slate-500">Data da Compra</label>
+            <input type="date" id="nota-data"
+              class="w-full border border-slate-300 rounded-xl px-3 py-2 text-sm" />
+          </div>
+        </div>
+
+        <div>
+          <label class="text-xs text-slate-500">Chave de Acesso (44 dígitos - opcional)</label>
+          <input type="text" id="nota-chave" placeholder="35261211..."
+            class="w-full border border-slate-300 rounded-xl px-3 py-2 text-xs font-mono" />
+        </div>
+
+        <hr class="border-slate-100" />
+
+        <div class="flex justify-between items-center">
+          <h3 class="font-semibold text-sm text-slate-700">Itens do Cupom</h3>
+          <button onclick="adicionarLinhaItem()" class="text-xs bg-slate-200 hover:bg-slate-300 px-2.5 py-1 rounded-lg font-medium">
+            + Adicionar Item
+          </button>
+        </div>
+
+        <div id="container-itens" class="space-y-3"></div>
+
+        <button onclick="salvarNotaCompleta()"
+          class="w-full bg-slate-900 hover:bg-slate-800 text-white font-bold py-3.5 rounded-xl shadow-md mt-2">
+          💾 Salvar Compra na Nuvem
+        </button>
+      </div>
+    </section>
+
+    <!-- ABA 3: HISTÓRICO DE NOTAS -->
+    <section id="tab-notas" class="hidden space-y-3">
+      <div id="lista-notas" class="space-y-3"></div>
+    </section>
+
+  </main>
+
+  <!-- Navegação Inferior -->
+  <nav class="fixed bottom-0 inset-x-0 bg-white border-t border-slate-200 flex justify-around py-2.5 z-20">
+    <button onclick="mudarAba('comparar')" id="nav-comparar" class="flex flex-col items-center text-emerald-600 font-semibold text-xs">
+      <span class="text-lg">🏷️</span>
+      Comparar
+    </button>
+    <button onclick="mudarAba('escanear')" id="nav-escanear" class="flex flex-col items-center text-slate-400 font-semibold text-xs">
+      <span class="text-lg">📷</span>
+      Lançar Nota
+    </button>
+    <button onclick="mudarAba('notas')" id="nav-notas" class="flex flex-col items-center text-slate-400 font-semibold text-xs">
+      <span class="text-lg">🧾</span>
+      Notas Salvas
+    </button>
+  </nav>
+
+  <script>
+    // Configuração Supabase
+    const SUPABASE_URL = 'https://jhdkmjwcidaupnravtgg.supabase.co';
+    const SUPABASE_KEY = 'Sb_publishable_peppPidDog2KU45_LPF4kg_Qwt6s5tH';
+    const db = supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
+
+    let html5QrCode = null;
+    let catalogoPadrao = [];
+
+    // Inicialização
+    window.addEventListener('DOMContentLoaded', async () => {
+      document.getElementById('nota-data').valueAsDate = new Date();
+      adicionarLinhaItem();
+      await testarConexao();
+      await carregarCatalogo();
+      await carregarComparacao();
+      await carregarNotas();
+    });
+
+    async function testarConexao() {
+      const { error } = await db.from('mercados').select('id').limit(1);
+      const statusEl = document.getElementById('status-db');
+      if (error) {
+        statusEl.textContent = '⚠️ Erro de conexão';
+      } else {
+        statusEl.textContent = '☁️ Sincronizado (Família Gatti)';
+      }
+    }
+
+    function mudarAba(aba) {
+      ['comparar', 'escanear', 'notas'].forEach(t => {
+        document.getElementById(`tab-${t}`).classList.add('hidden');
+        document.getElementById(`nav-${t}`).classList.replace('text-emerald-600', 'text-slate-400');
+      });
+      document.getElementById(`tab-${aba}`).classList.remove('hidden');
+      document.getElementById(`nav-${aba}`).classList.replace('text-slate-400', 'text-emerald-600');
+    }
+
+    // Câmera QR Code
+    function iniciarCamera() {
+      const readerEl = document.getElementById('reader');
+      readerEl.classList.remove('hidden');
+      html5QrCode = new Html5Qrcode("reader");
+      html5QrCode.start(
+        { facingMode: "environment" },
+        { fps: 10, qrbox: { width: 250, height: 250 } },
+        (decodedText) => {
+          html5QrCode.stop();
+          readerEl.classList.add('hidden');
+          processarUrlQr(decodedText);
+        }
+      ).catch(err => alert("Erro ao abrir câmera: " + err));
+    }
+
+    function processarUrlQr(url) {
+      document.getElementById('resultado-qr').classList.remove('hidden');
+      document.getElementById('qr-url-texto').textContent = url;
+      document.getElementById('link-sefaz').href = url;
+      const matchChave = url.match(/p=(\d{44})/);
+      if (matchChave) {
+        document.getElementById('nota-chave').value = matchChave[1];
+      }
+    }
+
+    // Itens dinâmicos
+    function adicionarLinhaItem() {
+      const div = document.createElement('div');
+      div.className = 'p-3 bg-slate-50 rounded-xl border border-slate-200 space-y-2 item-row';
+      div.innerHTML = `
+        <input type="text" placeholder="Produto padronizado (Ex: Leite Integral 1L)" class="item-padrao w-full border border-slate-300 rounded-lg px-2.5 py-1.5 text-sm bg-white" list="sugestoes-produtos" />
+        <div class="grid grid-cols-3 gap-2">
+          <input type="number" step="0.001" value="1" placeholder="Qtd" class="item-qtd border border-slate-300 rounded-lg px-2 py-1.5 text-xs bg-white" />
+          <select class="item-un border border-slate-300 rounded-lg px-2 py-1.5 text-xs bg-white">
+            <option value="UN">UN</option>
+            <option value="KG">KG</option>
+            <option value="L">L</option>
+          </select>
+          <input type="number" step="0.01" placeholder="Preço Un (R$)" class="item-preco border border-slate-300 rounded-lg px-2 py-1.5 text-xs bg-white" />
+        </div>
+      `;
+      document.getElementById('container-itens').appendChild(div);
+    }
+
+    async function carregarCatalogo() {
+      const { data } = await db.from('produtos_padrao').select('*').order('nome_padrao');
+      catalogoPadrao = data || [];
+      let dl = document.getElementById('sugestoes-produtos');
+      if (!dl) {
+        dl = document.createElement('datalist');
+        dl.id = 'sugestoes-produtos';
+        document.body.appendChild(dl);
+      }
+      dl.innerHTML = catalogoPadrao.map(p => `<option value="${p.nome_padrao}">`).join('');
+    }
+
+    async function salvarNotaCompleta() {
+      const nomeMercado = document.getElementById('nota-mercado').value.trim();
+      const dataCompra = document.getElementById('nota-data').value;
+      const chaveAcesso = document.getElementById('nota-chave').value.trim() || ('MANUAL-' + Date.now());
+      const usuario = document.getElementById('usuario-atual').value;
+
+      if (!nomeMercado || !dataCompra) {
+        return alert('Preencha o nome do mercado e a data.');
+      }
+
+      const rows = document.querySelectorAll('.item-row');
+      const itensValidos = [];
+      let totalNota = 0;
+
+      rows.forEach(r => {
+        const nome = r.querySelector('.item-padrao').value.trim();
+        const qtd = parseFloat(r.querySelector('.item-qtd').value) || 1;
+        const un = r.querySelector('.item-un').value;
+        const preco = parseFloat(r.querySelector('.item-preco').value) || 0;
+        if (nome && preco > 0) {
+          const subtotal = qtd * preco;
+          totalNota += subtotal;
+          itensValidos.push({ nome, qtd, un, preco, subtotal });
+        }
+      });
+
+      if (itensValidos.length === 0) {
+        return alert('Adicione pelo menos 1 produto com preço.');
+      }
+
+      // 1. Buscar ou criar Mercado
+      let { data: mercado } = await db.from('mercados').select('*').ilike('nome_fantasia', nomeMercado).maybeSingle();
+      if (!mercado) {
+        const res = await db.from('mercados').insert({
+          cnpj: 'CNPJ-' + nomeMercado.toUpperCase().replace(/\s+/g, ''),
+          nome_fantasia: nomeMercado
+        }).select().single();
+        mercado = res.data;
+      }
+
+      // 2. Criar Nota Fiscal
+      const { data: nota, error: errNota } = await db.from('notas_fiscais').insert({
+        chave_acesso: chaveAcesso,
+        mercado_id: mercado.id,
+        data_emissao: new Date(dataCompra + 'T12:00:00Z').toISOString(),
+        valor_total: totalNota,
+        registrado_por: usuario
+      }).select().single();
+
+      if (errNota) {
+        return alert('Erro ao salvar nota (talvez essa chave já tenha sido cadastrada): ' + errNota.message);
+      }
+
+      // 3. Salvar Produtos Padrão e Itens
+      for (const item of itensValidos) {
+        let prod = catalogoPadrao.find(p => p.nome_padrao.toLowerCase() === item.nome.toLowerCase());
+        if (!prod) {
+          const resP = await db.from('produtos_padrao').insert({
+            nome_padrao: item.nome,
+            unidade_medida: item.un
+          }).select().single();
+          prod = resP.data;
+          catalogoPadrao.push(prod);
+        }
+
+        await db.from('itens_nota').insert({
+          nota_id: nota.id,
+          produto_padrao_id: prod.id,
+          descricao_original: item.nome,
+          quantidade: item.qtd,
+          unidade: item.un,
+          valor_unitario: item.preco,
+          valor_total: item.subtotal,
+          data_compra: new Date(dataCompra + 'T12:00:00Z').toISOString()
+        });
+      }
+
+      alert('✅ Compra salva com sucesso!');
+      document.getElementById('container-itens').innerHTML = '';
+      adicionarLinhaItem();
+      await carregarCatalogo();
+      await carregarComparacao();
+      await carregarNotas();
+      mudarAba('comparar');
+    }
+
+    // Comparador de preços
+    document.getElementById('busca-produto').addEventListener('input', (e) => {
+      carregarComparacao(e.target.value);
+    });
+
+    async function carregarComparacao(filtro = '') {
+      const container = document.getElementById('lista-comparacao');
+      const { data: itens } = await db
+        .from('itens_nota')
+        .select('valor_unitario, unidade, data_compra, produtos_padrao(nome_padrao), notas_fiscais(mercados(nome_fantasia))')
+        .order('valor_unitario', { ascending: true });
+
+      if (!itens || itens.length === 0) {
+        container.innerHTML = '<div class="text-center text-sm text-slate-400 py-8">Nenhuma compra registrada ainda. Toque em "Lançar Nota" para começar!</div>';
+        return;
+      }
+
+      // Agrupar por produto padrão
+      const grupos = {};
+      itens.forEach(i => {
+        const nome = i.produtos_padrao?.nome_padrao || 'Sem nome';
+        if (filtro && !nome.toLowerCase().includes(filtro.toLowerCase())) return;
+        const mercado = i.notas_fiscais?.mercados?.nome_fantasia || 'Mercado';
+        if (!grupos[nome]) grupos[nome] = [];
+        grupos[nome].push({
+          mercado,
+          preco: Number(i.valor_unitario),
+          un: i.unidade,
+          data: new Date(i.data_compra).toLocaleDateString('pt-BR')
+        });
+      });
+
+      container.innerHTML = Object.entries(grupos).map(([produto, registros]) => {
+        const melhor = registros[0];
+        const outros = registros.slice(1, 4);
+        return `
+          <div class="bg-white p-4 rounded-2xl shadow-sm border border-slate-100">
+            <div class="flex justify-between items-start">
+              <div>
+                <h3 class="font-bold text-slate-800">${produto}</h3>
+                <p class="text-xs text-emerald-600 font-semibold mt-0.5">🏆 Mais barato: ${melhor.mercado} (${melhor.data})</p>
+              </div>
+              <div class="text-right">
+                <span class="text-lg font-extrabold text-emerald-700">R$ ${melhor.preco.toFixed(2)}</span>
+                <span class="block text-[10px] text-slate-400">por ${melhor.un}</span>
+              </div>
+            </div>
+            ${outros.length ? `
+              <div class="mt-2.5 pt-2 border-t border-slate-100 space-y-1">
+                ${outros.map(o => `
+                  <div class="flex justify-between text-xs text-slate-500">
+                    <span>${o.mercado} (${o.data})</span>
+                    <span>R$ ${o.preco.toFixed(2)}</span>
+                  </div>
+                `).join('')}
+              </div>
+            ` : ''}
+          </div>
+        `;
+      }).join('');
+    }
+
+    async function carregarNotas() {
+      const { data: notas } = await db
+        .from('notas_fiscais')
+        .select('id, data_emissao, valor_total, registrado_por, mercados(nome_fantasia)')
+        .order('data_emissao', { ascending: false })
+        .limit(20);
+
+      const container = document.getElementById('lista-notas');
+      if (!notas || notas.length === 0) {
+        container.innerHTML = '<div class="text-center text-sm text-slate-400 py-8">Nenhuma nota cadastrada.</div>';
+        return;
+      }
+
+      container.innerHTML = notas.map(n => `
+        <div class="bg-white p-4 rounded-2xl shadow-sm flex justify-between items-center">
+          <div>
+            <p class="font-bold text-slate-800">${n.mercados?.nome_fantasia || 'Mercado'}</p>
+            <p class="text-xs text-slate-400">${new Date(n.data_emissao).toLocaleDateString('pt-BR')} • Lançado por ${n.registrado_por || 'Família'}</p>
+          </div>
+          <span class="font-bold text-slate-700">R$ ${Number(n.valor_total).toFixed(2)}</span>
+        </div>
+      `).join('');
+    }
+  </script>
+</body>
+</html>
