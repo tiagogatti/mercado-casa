@@ -319,4 +319,361 @@
 
       const container = document.getElementById('lista-itens-form');
       container.innerHTML = '';
-      itensExtraidos.for
+      itensExtraidos.forEach(item => adicionarLinhaItem(item.nome, item.qtd, item.unit, item.unidade));
+
+      statusEl.className = "text-xs text-emerald-600 font-semibold mt-1.5";
+      statusEl.textContent = `✅ ${itensExtraidos.length} itens importados com sucesso! Confira e salve abaixo.`;
+    }
+
+    function adicionarLinhaItem(nome = '', qtd = 1, preco = '', unidade = 'UN') {
+      const container = document.getElementById('lista-itens-form');
+      const div = document.createElement('div');
+      div.className = "grid grid-cols-12 gap-1.5 items-center bg-slate-50 p-2 rounded-xl border border-slate-200";
+      div.innerHTML = `
+        <input type="text" placeholder="Produto" value="${nome}" class="col-span-6 border border-slate-300 rounded-lg px-2 py-1.5 text-xs item-nome" />
+        <input type="number" step="0.001" value="${qtd}" placeholder="Qtd" class="col-span-2 border border-slate-300 rounded-lg px-1.5 py-1.5 text-xs text-center item-qtd" />
+        <input type="number" step="0.01" value="${preco}" placeholder="R$ Un." class="col-span-3 border border-slate-300 rounded-lg px-1.5 py-1.5 text-xs item-preco" />
+        <input type="hidden" value="${unidade}" class="item-unidade" />
+        <button onclick="this.parentElement.remove(); atualizarContador();" class="col-span-1 text-red-400 font-bold text-sm">✕</button>
+      `;
+      container.appendChild(div);
+      atualizarContador();
+    }
+
+    function atualizarContador() {
+      document.getElementById('contador-itens').textContent = document.querySelectorAll('#lista-itens-form > div').length;
+    }
+
+    async function salvarNotaCompleta() {
+      const btn = document.getElementById('btn-salvar');
+      const mercadoNome = document.getElementById('mercado-nome').value.trim();
+      const mercadoCnpj = document.getElementById('mercado-cnpj').value.trim();
+      const dataCompra = document.getElementById('nota-data').value;
+      const urlNfce = document.getElementById('url-nfce').value.trim();
+      const textoNota = document.getElementById('texto-nota-sefaz').value;
+      const usuario = document.getElementById('usuario-atual').value;
+
+      if (!mercadoNome) return alert("Informe o nome do mercado.");
+
+      const linhas = document.querySelectorAll('#lista-itens-form > div');
+      const itens = [];
+      let totalNota = 0;
+
+      linhas.forEach(linha => {
+        const nome = linha.querySelector('.item-nome').value.trim();
+        const qtd = parseFloat(linha.querySelector('.item-qtd').value) || 1;
+        const preco = parseFloat(linha.querySelector('.item-preco').value) || 0;
+        const unidade = (linha.querySelector('.item-unidade')?.value || 'UN').trim() || 'UN';
+        if (nome && preco > 0) {
+          itens.push({ nome, qtd, unidade, preco, total: qtd * preco });
+          totalNota += qtd * preco;
+        }
+      });
+
+      if (itens.length === 0) return alert("Adicione pelo menos um item com preço.");
+
+      const textoSemEspacos = (textoNota + ' ' + urlNfce).replace(/\s+/g, '');
+      const matchChave = textoSemEspacos.match(/\d{44}/);
+      const chaveAcesso = matchChave ? matchChave[0] : 'MANUAL-' + Date.now();
+
+      btn.disabled = true;
+      btn.textContent = "⏳ Salvando em lote...";
+
+      try {
+        let { data: mercado } = await db.from('mercados').select('id').ilike('nome_fantasia', mercadoNome).maybeSingle();
+        if (!mercado) {
+          const { data: novoM, error: errM } = await db.from('mercados')
+            .insert({ nome_fantasia: mercadoNome, cnpj: mercadoCnpj || null })
+            .select('id').single();
+          if (errM) throw errM;
+          mercado = novoM;
+        }
+
+        const { data: nota, error: errN } = await db.from('notas_fiscais')
+          .insert({
+            mercado_id: mercado.id,
+            chave_acesso: chaveAcesso,
+            url_qrcode: urlNfce || null,
+            data_emissao: new Date(dataCompra + 'T12:00:00').toISOString(),
+            valor_total: totalNota,
+            registrado_por: usuario
+          })
+          .select('id').single();
+        if (errN) throw errN;
+
+        const nomesUnicos = [...new Set(itens.map(i => i.nome))];
+        const { data: prodsExistentes } = await db.from('produtos_padrao').select('id, nome_padrao').in('nome_padrao', nomesUnicos);
+
+        const mapaProdutos = new Map();
+        (prodsExistentes || []).forEach(p => mapaProdutos.set(p.nome_padrao.toLowerCase(), p.id));
+
+        const nomesNovos = nomesUnicos.filter(n => !mapaProdutos.has(n.toLowerCase()));
+        if (nomesNovos.length > 0) {
+          const { data: prodsCriados, error: errP } = await db
+            .from('produtos_padrao')
+            .insert(nomesNovos.map(nome_padrao => ({ nome_padrao })))
+            .select('id, nome_padrao');
+          if (errP) throw errP;
+          (prodsCriados || []).forEach(p => mapaProdutos.set(p.nome_padrao.toLowerCase(), p.id));
+        }
+
+        const dataIso = new Date(dataCompra + 'T12:00:00').toISOString();
+        const registrosItens = itens.map(item => ({
+          nota_id: nota.id,
+          produto_padrao_id: mapaProdutos.get(item.nome.toLowerCase()) || null,
+          descricao_original: item.nome,
+          quantidade: item.qtd,
+          unidade: item.unidade,
+          valor_unitario: item.preco,
+          valor_total: item.total,
+          data_compra: dataIso
+        }));
+
+        const { error: errItens } = await db.from('itens_nota').insert(registrosItens);
+        if (errItens) throw errItens;
+
+        alert(`✅ Nota salva com ${itens.length} itens! Total: R$ ${totalNota.toFixed(2)}`);
+        document.getElementById('texto-nota-sefaz').value = '';
+        document.getElementById('url-nfce').value = '';
+        document.getElementById('mercado-nome').value = '';
+        document.getElementById('mercado-cnpj').value = '';
+        document.getElementById('box-link-sefaz').classList.add('hidden');
+        document.getElementById('status-leitura').classList.add('hidden');
+        document.getElementById('status-scanner').classList.add('hidden');
+        document.getElementById('lista-itens-form').innerHTML = '';
+        adicionarLinhaItem();
+        mudarAba('comparar');
+      } catch (err) {
+        alert("Erro ao salvar: " + err.message);
+      } finally {
+        btn.disabled = false;
+        btn.textContent = "💾 Salvar Compra na Nuvem";
+      }
+    }
+
+    // Agrupa itens idênticos da mesma compra/preço somando a quantidade
+    function agruparItensRepetidos(lista) {
+      const mapa = new Map();
+      for (const item of lista) {
+        const nomeNorm = (item.descricao_original || '').trim().toUpperCase();
+        const mercado = item.notas_fiscais?.mercados?.nome_fantasia || 'Mercado';
+        const dataKey = (item.data_compra || '').slice(0, 10);
+        const precoKey = Number(item.valor_unitario).toFixed(2);
+        const chave = `${nomeNorm}|${mercado}|${dataKey}|${precoKey}`;
+
+        if (mapa.has(chave)) {
+          const existente = mapa.get(chave);
+          existente.quantidade += Number(item.quantidade) || 1;
+        } else {
+          mapa.set(chave, {
+            ...item,
+            quantidade: Number(item.quantidade) || 1
+          });
+        }
+      }
+      return Array.from(mapa.values());
+    }
+
+    async function buscarPrecos(termo) {
+      const limpo = termo.trim();
+      if (!limpo || limpo.length < 2) {
+        modoBuscaAtivo = false;
+        return carregarUltimosPrecos(true);
+      }
+
+      modoBuscaAtivo = true;
+      document.getElementById('sentinela-scroll').classList.add('hidden');
+
+      const { data } = await db
+        .from('itens_nota')
+        .select('descricao_original, quantidade, unidade, valor_unitario, data_compra, notas_fiscais(mercados(nome_fantasia))')
+        .ilike('descricao_original', `%${limpo}%`)
+        .order('valor_unitario', { ascending: true })
+        .limit(80);
+
+      const agrupados = agruparItensRepetidos(data || []);
+      renderizarComparacao(agrupados, `Resultados para "${limpo}" (${agrupados.length})`);
+    }
+
+    async function carregarUltimosPrecos(reiniciar = false) {
+      if (carregandoFeed) return;
+      if (reiniciar) {
+        itensFeedBrutos = [];
+        fimDoFeed = false;
+        modoBuscaAtivo = false;
+      }
+      if (fimDoFeed) return;
+
+      carregandoFeed = true;
+      const sentinela = document.getElementById('sentinela-scroll');
+      sentinela.textContent = '⏳ Carregando mais itens...';
+      sentinela.classList.remove('hidden');
+
+      const inicio = itensFeedBrutos.length;
+      const fim = inicio + TAMANHO_PAGINA - 1;
+
+      const { data, error } = await db
+        .from('itens_nota')
+        .select('descricao_original, quantidade, unidade, valor_unitario, data_compra, notas_fiscais(mercados(nome_fantasia))')
+        .order('data_compra', { ascending: false })
+        .order('id', { ascending: false })
+        .range(inicio, fim);
+
+      carregandoFeed = false;
+
+      if (error || !data || data.length === 0) {
+        fimDoFeed = true;
+        const agrupados = agruparItensRepetidos(itensFeedBrutos);
+        if (agrupados.length === 0) {
+          sentinela.classList.add('hidden');
+          renderizarComparacao([], 'Últimos preços registrados');
+        } else {
+          sentinela.textContent = `✓ Todos os ${agrupados.length} produtos carregados`;
+        }
+        return;
+      }
+
+      itensFeedBrutos = itensFeedBrutos.concat(data);
+      const agrupados = agruparItensRepetidos(itensFeedBrutos);
+
+      if (data.length < TAMANHO_PAGINA) {
+        fimDoFeed = true;
+        sentinela.textContent = `✓ Todos os ${agrupados.length} produtos carregados`;
+      } else {
+        sentinela.textContent = 'Role para carregar mais...';
+      }
+
+      renderizarComparacao(agrupados, `Últimos produtos comprados (${agrupados.length})`);
+    }
+
+    function formatarQtd(qtd) {
+      return Number.isInteger(qtd) ? qtd.toString() : qtd.toFixed(3).replace(/\.?0+$/, '');
+    }
+
+    function renderizarComparacao(itens, titulo) {
+      const container = document.getElementById('resultados-busca');
+      if (!itens || itens.length === 0) {
+        container.innerHTML = `<div class="text-center text-sm text-slate-400 py-8">Nenhum registro encontrado.</div>`;
+        return;
+      }
+
+      container.innerHTML = `<p class="text-xs font-bold uppercase text-slate-400 px-1">${titulo}</p>` +
+        itens.map((item, idx) => {
+          const destaque = idx === 0 && titulo.startsWith('Resultados') ? 'border-l-4 border-emerald-500 bg-emerald-50/40' : 'bg-white';
+          const dataFmt = new Date(item.data_compra).toLocaleDateString('pt-BR');
+          const nomeMercado = item.notas_fiscais?.mercados?.nome_fantasia || 'Mercado';
+          const qtdFmt = formatarQtd(item.quantidade);
+          const un = item.unidade || 'UN';
+          return `
+            <div class="${destaque} p-3.5 rounded-2xl shadow-sm flex justify-between items-center">
+              <div class="pr-2">
+                <p class="font-bold text-slate-800 text-sm">${item.descricao_original}</p>
+                <p class="text-xs text-slate-500">🏪 ${nomeMercado} • 📅 ${dataFmt}</p>
+                <p class="text-[11px] font-semibold text-emerald-700 mt-0.5">Qtd: ${qtdFmt} ${un}</p>
+              </div>
+              <div class="text-right whitespace-nowrap">
+                <span class="text-base font-extrabold text-emerald-700">R$ ${Number(item.valor_unitario).toFixed(2)}</span>
+                <span class="block text-[10px] text-slate-400">por ${un}</span>
+                ${idx === 0 && titulo.startsWith('Resultados') ? '<span class="block text-[10px] font-bold text-emerald-600 uppercase">Menor Preço</span>' : ''}
+              </div>
+            </div>
+          `;
+        }).join('');
+    }
+
+    async function carregarHistoricoNotas() {
+      const { data: notas } = await db
+        .from('notas_fiscais')
+        .select('id, data_emissao, valor_total, registrado_por, mercados(nome_fantasia)')
+        .order('data_emissao', { ascending: false })
+        .limit(30);
+
+      const container = document.getElementById('lista-notas');
+      if (!notas || notas.length === 0) {
+        container.innerHTML = '<div class="text-center text-sm text-slate-400 py-8">Nenhuma nota cadastrada.</div>';
+        return;
+      }
+
+      container.innerHTML = notas.map(n => `
+        <div class="bg-white rounded-2xl shadow-sm overflow-hidden border border-slate-100">
+          <div onclick="alternarDetalhesNota('${n.id}')" class="p-4 flex justify-between items-center cursor-pointer active:bg-slate-50">
+            <div>
+              <p class="font-bold text-slate-800">${n.mercados?.nome_fantasia || 'Mercado'}</p>
+              <p class="text-xs text-slate-400">${new Date(n.data_emissao).toLocaleDateString('pt-BR')} • Lançado por ${n.registrado_por || 'Família'}</p>
+            </div>
+            <div class="text-right">
+              <span class="font-bold text-slate-700 block">R$ ${Number(n.valor_total).toFixed(2)}</span>
+              <span id="seta-nota-${n.id}" class="text-[11px] text-emerald-600 font-semibold">▼ Ver itens</span>
+            </div>
+          </div>
+          <div id="detalhes-nota-${n.id}" class="hidden bg-slate-50 border-t border-slate-100 p-3 space-y-2">
+            <p class="text-xs text-slate-400 text-center py-2">Carregando itens...</p>
+          </div>
+        </div>
+      `).join('');
+    }
+
+    async function alternarDetalhesNota(notaId) {
+      const box = document.getElementById(`detalhes-nota-${notaId}`);
+      const seta = document.getElementById(`seta-nota-${notaId}`);
+
+      if (!box.classList.contains('hidden')) {
+        box.classList.add('hidden');
+        seta.textContent = '▼ Ver itens';
+        return;
+      }
+
+      box.classList.remove('hidden');
+      seta.textContent = '▲ Ocultar';
+
+      const { data: itens, error } = await db
+        .from('itens_nota')
+        .select('descricao_original, quantidade, unidade, valor_unitario, valor_total')
+        .eq('nota_id', notaId)
+        .order('descricao_original', { ascending: true });
+
+      if (error || !itens || itens.length === 0) {
+        box.innerHTML = `
+          <p class="text-xs text-slate-500 text-center py-1">Nenhum item encontrado nesta nota.</p>
+          <button onclick="excluirNota('${notaId}')" class="w-full mt-1 text-xs text-red-600 font-semibold py-1.5 border border-red-200 rounded-lg bg-white">
+            🗑️ Excluir esta nota
+          </button>
+        `;
+        return;
+      }
+
+      box.innerHTML = `
+        <div class="text-[11px] font-bold uppercase text-slate-400 pb-1 border-b border-slate-200 flex justify-between">
+          <span>${itens.length} produtos registrados</span>
+          <span>Total item</span>
+        </div>
+        <div class="divide-y divide-slate-200/70 max-h-80 overflow-y-auto">
+          ${itens.map(it => `
+            <div class="py-1.5 flex justify-between items-center text-xs">
+              <div class="pr-2">
+                <p class="font-medium text-slate-700">${it.descricao_original}</p>
+                <p class="text-[11px] text-slate-400">${Number(it.quantidade)} ${it.unidade || 'UN'} x R$ ${Number(it.valor_unitario).toFixed(2)}</p>
+              </div>
+              <span class="font-bold text-slate-700 whitespace-nowrap">R$ ${Number(it.valor_total).toFixed(2)}</span>
+            </div>
+          `).join('')}
+        </div>
+        <button onclick="excluirNota('${notaId}')" class="w-full mt-2 text-xs text-red-600 font-semibold py-2 border border-red-200 rounded-xl bg-white active:bg-red-50">
+          🗑️ Excluir nota completa
+        </button>
+      `;
+    }
+
+    async function excluirNota(notaId) {
+      if (!confirm("Tem certeza que deseja excluir esta nota e todos os seus itens?")) return;
+      await db.from('itens_nota').delete().eq('nota_id', notaId);
+      await db.from('notas_fiscais').delete().eq('id', notaId);
+      carregarHistoricoNotas();
+    }
+
+    if ('serviceWorker' in navigator) {
+      navigator.serviceWorker.register('./sw.js');
+    }
+  </script>
+</body>
+</html>
