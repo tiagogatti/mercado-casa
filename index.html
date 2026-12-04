@@ -165,7 +165,7 @@
     let html5QrCode = null;
     document.getElementById('nota-data').valueAsDate = new Date();
 
-    const TAMANHO_PAGINA = 40;
+    const TAMANHO_PAGINA = 100;
     let itensFeedBrutos = [];
     let carregandoFeed = false;
     let fimDoFeed = false;
@@ -201,6 +201,13 @@
     function ehPorPeso(unRaw) {
       const un = limparUnidade(unRaw);
       return un === 'KG' || un === 'G' || un === 'GR';
+    }
+
+    function formatarUsuario(nome) {
+      if (!nome) return 'Família';
+      if (nome === 'Marido') return 'Tiago';
+      if (nome === 'Esposa') return 'Mariana';
+      return nome;
     }
 
     function mudarAba(aba) {
@@ -466,7 +473,8 @@
       }
     }
 
-    function organizarItensExibicao(lista) {
+    // Junta apenas itens por UNIDADE; itens por PESO (KG) ficam separados cada um com o valor pago
+    function organizarItensExibicao(lista, ordenarAlfabeticoPorDia = false) {
       const resultado = [];
       const mapaUnidades = new Map();
 
@@ -510,6 +518,21 @@
           }
         }
       }
+
+      if (ordenarAlfabeticoPorDia) {
+        resultado.sort((a, b) => {
+          const dataA = (a.data_compra || '').slice(0, 10);
+          const dataB = (b.data_compra || '').slice(0, 10);
+          if (dataA !== dataB) return dataB.localeCompare(dataA);
+
+          const mercA = (a.notas_fiscais?.mercados?.nome_fantasia || '').toUpperCase();
+          const mercB = (b.notas_fiscais?.mercados?.nome_fantasia || '').toUpperCase();
+          if (mercA !== mercB) return mercA.localeCompare(mercB, 'pt-BR');
+
+          return (a.descricao_original || '').localeCompare(b.descricao_original || '', 'pt-BR');
+        });
+      }
+
       return resultado;
     }
 
@@ -540,9 +563,9 @@
         .select('descricao_original, quantidade, unidade, valor_unitario, valor_total, data_compra, notas_fiscais(mercados(nome_fantasia))')
         .ilike('descricao_original', `%${limpo}%`)
         .order('valor_unitario', { ascending: true })
-        .limit(80);
+        .limit(100);
 
-      const organizados = organizarItensExibicao(data || []);
+      const organizados = organizarItensExibicao(data || [], false);
       renderizarComparacao(organizados, `Resultados para "${limpo}" (${organizados.length})`);
     }
 
@@ -567,14 +590,14 @@
         .from('itens_nota')
         .select('descricao_original, quantidade, unidade, valor_unitario, valor_total, data_compra, notas_fiscais(mercados(nome_fantasia))')
         .order('data_compra', { ascending: false })
-        .order('id', { ascending: false })
+        .order('descricao_original', { ascending: true })
         .range(inicio, fim);
 
       carregandoFeed = false;
 
       if (error || !data || data.length === 0) {
         fimDoFeed = true;
-        const organizados = organizarItensExibicao(itensFeedBrutos);
+        const organizados = organizarItensExibicao(itensFeedBrutos, true);
         if (organizados.length === 0) {
           sentinela.classList.add('hidden');
           renderizarComparacao([], 'Últimos preços registrados');
@@ -585,7 +608,7 @@
       }
 
       itensFeedBrutos = itensFeedBrutos.concat(data);
-      const organizados = organizarItensExibicao(itensFeedBrutos);
+      const organizados = organizarItensExibicao(itensFeedBrutos, true);
 
       if (data.length < TAMANHO_PAGINA) {
         fimDoFeed = true;
@@ -688,7 +711,7 @@
           <div onclick="alternarDetalhesNota('${n.id}')" class="p-4 flex justify-between items-center cursor-pointer active:bg-slate-50">
             <div class="min-w-0 pr-3">
               <p class="font-bold text-slate-800 text-sm truncate">${n.mercados?.nome_fantasia || 'Mercado'}</p>
-              <p class="text-xs text-slate-400 mt-0.5">${new Date(n.data_emissao).toLocaleDateString('pt-BR')} • Lançado por ${n.registrado_por || 'Família'}</p>
+              <p class="text-xs text-slate-400 mt-0.5">${new Date(n.data_emissao).toLocaleDateString('pt-BR')} • Lançado por ${formatarUsuario(n.registrado_por)}</p>
             </div>
             <div class="text-right shrink-0">
               <span class="font-extrabold text-slate-800 block">R$ ${formatarMoeda(n.valor_total)}</span>
